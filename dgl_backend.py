@@ -16,7 +16,7 @@ import torch
 from PIL import Image
 from transformers import CLIPModel, CLIPProcessor
 
-from detector import cosine_similarity
+from detector import clip_embedding_tensor, cosine_similarity
 
 
 def _load_dgl():
@@ -60,7 +60,7 @@ class DGLImageGraph:
         inputs = self.processor(images=image, return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
         with torch.no_grad():
-            features = self.model.get_image_features(**inputs)
+            features = clip_embedding_tensor(self.model.get_image_features(**inputs))
         features = features / features.norm(dim=-1, keepdim=True)
         return features.squeeze(0).detach().cpu().numpy().astype(np.float32)
 

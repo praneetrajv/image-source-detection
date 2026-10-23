@@ -37,6 +37,19 @@ DEFAULT_LINK_CLIP_THRESHOLD = 0.90
 DEFAULT_PHASH_THRESHOLD = 5
 DEFAULT_LINK_COMBINED_THRESHOLD = 0.88
 PHASH_BITS = 64
+
+
+def clip_embedding_tensor(features):
+    """Projected CLIP image vector from ``get_image_features``.
+
+    transformers 5 returns ``BaseModelOutputWithPooling`` and stores the
+    projected embedding on ``pooler_output``. Older releases returned that
+    tensor directly.
+    """
+    pooled = getattr(features, "pooler_output", None)
+    if pooled is not None:
+        return pooled
+    return features
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DATA_DIR = os.path.join(_ROOT, "data")
 
@@ -231,7 +244,7 @@ class ImageSourceDetector:
             inputs = self.clip_processor(images=image, return_tensors="pt")
             inputs = {k: v.to(self.device) for k, v in inputs.items()}
             with torch.no_grad():
-                features = self.clip_model.get_image_features(**inputs)
+                features = clip_embedding_tensor(self.clip_model.get_image_features(**inputs))
             features = features / features.norm(dim=-1, keepdim=True)
             return features.squeeze(0).detach().cpu().numpy().astype(np.float32)
 

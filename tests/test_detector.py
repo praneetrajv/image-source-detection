@@ -8,6 +8,7 @@ import numpy as np
 
 from detector import (
     ImageSourceDetector,
+    clip_embedding_tensor,
     combined_score,
     cosine_similarity,
     hash_similarity,
@@ -215,6 +216,54 @@ class DeleteResetTests(GraphFixture):
         self.assertEqual(self.detector.hashes, {})
         reloaded = ImageSourceDetector(data_dir=self.tmp.name)
         self.assertEqual(list(reloaded.graph.nodes()), [])
+
+
+class ClipOutputTests(unittest.TestCase):
+    def test_pooler_output_is_the_embedding(self):
+        vector = np.array([[0.6, 0.8]], dtype=np.float32)
+
+        class _Output:
+            pooler_output = vector
+
+        self.assertIs(clip_embedding_tensor(_Output()), vector)
+
+    def test_plain_tensor_is_unchanged(self):
+        vector = np.array([[1.0, 0.0]], dtype=np.float32)
+        self.assertIs(clip_embedding_tensor(vector), vector)
+
+    def test_get_clip_embedding_normalizes_pooled_output(self):
+        import torch
+        from PIL import Image
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        image_path = os.path.join(tmp.name, "dot.png")
+        Image.new("RGB", (32, 32), color=(10, 20, 30)).save(image_path)
+
+        detector = ImageSourceDetector(data_dir=os.path.join(tmp.name, "data"))
+        raw = torch.tensor([[3.0, 4.0]], dtype=torch.float32)
+
+        class _Output:
+            pooler_output = raw
+
+        class _Model:
+            def get_image_features(self, **kwargs):
+                return _Output()
+
+        class _Processor:
+            def __call__(self, images, return_tensors="pt"):
+                return {"pixel_values": torch.zeros(1, 3, 8, 8)}
+
+        detector.clip_ready = True
+        detector.device = "cpu"
+        detector.clip_model = _Model()
+        detector.clip_processor = _Processor()
+
+        embedding = detector.get_clip_embedding(image_path)
+        self.assertEqual(embedding.shape, (2,))
+        self.assertAlmostEqual(float(embedding[0]), 0.6, places=5)
+        self.assertAlmostEqual(float(embedding[1]), 0.8, places=5)
+        self.assertAlmostEqual(float(np.linalg.norm(embedding)), 1.0, places=5)
 
 
 if __name__ == "__main__":
