@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 import networkx as nx
 import numpy as np
 
-from detector import (
+from image_source_detection import (
     ImageSourceDetector,
     clip_embedding_tensor,
     combined_score,

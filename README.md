@@ -106,9 +106,12 @@ It is a **desktop prototype** for a simulated network, not a crawler for Twitter
 
 | Layer | File | Role |
 |---|---|---|
-| GUI | `app.py` | Tabs for users, posts, relationships, tracing, graph. CLIP work runs on a background thread. |
-| Core tracer | `detector.py` | Fingerprints, graph mutations, retrieve / link tests, origin selection, JSON+NPY persistence. |
-| Optional backend | `dgl_backend.py` | Same CLIP lookup on a DGL heterograph. Not used by the GUI. |
+| GUI | `image_source_detection/gui.py` (launched by `app.py`) | Tabs for users, posts, relationships, tracing, graph. CLIP work runs on a background thread. |
+| Core tracer | `image_source_detection/detector.py` | Fingerprints, graph mutations, origin selection, JSON+NPY persistence. |
+| Match rules | `image_source_detection/scoring.py` | Combined score, search and link tests. |
+| Helpers | `image_source_detection/utils.py` | Timestamps (EXIF/mtime), cosine and pHash similarity, CLIP output handling. |
+| Config | `image_source_detection/config.py` | Thresholds, CLIP model id, default `data/` location. |
+| Optional backend | `image_source_detection/dgl_backend.py` | Same CLIP lookup on a DGL heterograph. Not used by the GUI. |
 | Tests | `tests/test_detector.py` | Scoring, origin fallback, likes, delete/reset, persistence. No CLIP download. |
 
 ---
@@ -313,7 +316,7 @@ A WhatsApp photo vs a screenshot of that same photo:
 | original vs screenshot | 0.947 | 0 | 0.963 | retrieve + auto-link |
 | either vs an unrelated later photo | ~0.42 | 31 | ~0.45 | ignored |
 
-Constants live at the top of `detector.py`:
+Constants live in `image_source_detection/config.py`:
 
 ```python
 DEFAULT_CLIP_THRESHOLD = 0.85
@@ -401,9 +404,16 @@ CLIP encode, sample load, and upload-trace show a wait cursor. A second CLIP job
 
 ```text
 image-source-detection/
-├── app.py                 # Tkinter GUI
-├── detector.py            # CLIP + pHash + NetworkX tracer
-├── dgl_backend.py         # optional DGL experiment
+├── app.py                 # launcher: runs the Tkinter GUI
+├── image_source_detection/
+│   ├── __init__.py        # public API (ImageSourceDetector, scoring helpers)
+│   ├── __main__.py        # python -m image_source_detection
+│   ├── config.py          # thresholds, model id, data dir
+│   ├── detector.py        # CLIP + pHash + NetworkX tracer
+│   ├── scoring.py         # search / link match rules
+│   ├── utils.py           # timestamps, similarity, CLIP output helpers
+│   ├── gui.py             # Tkinter GUI
+│   └── dgl_backend.py     # optional DGL experiment
 ├── requirements.txt
 ├── LICENSE                # MIT
 ├── README.md
@@ -501,9 +511,9 @@ If CLIP fails (no network, incompatible torch), you can still add users and foll
 ### Python API (no GUI)
 
 ```python
-from detector import ImageSourceDetector
+from image_source_detection import ImageSourceDetector
 
-det = ImageSourceDetector()          # data/ next to detector.py
+det = ImageSourceDetector()          # data/ at the project root
 det.load_clip()
 
 bob = det.add_user("bob")
@@ -528,7 +538,7 @@ Useful methods: `users`, `posts`, `follows`, `like`, `unlike`, `unfollow`, `dele
 
 ```bash
 pip install dgl
-python dgl_backend.py path/to/original.jpg path/to/query.jpg
+python -m image_source_detection.dgl_backend path/to/original.jpg path/to/query.jpg
 ```
 
 DGL wheels are OS- and torch-version specific. On some Windows setups the package imports and then fails on a missing `graphbolt` DLL. That error is caught; it cannot crash `app.py`. If you do not need the paper’s DGL mention, skip this file.

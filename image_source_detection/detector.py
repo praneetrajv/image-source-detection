@@ -24,128 +24,23 @@ import networkx as nx
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-try:
-    from PIL.ExifTags import IFD
-
-    EXIF_IFD = IFD.Exif
-except Exception:
-    EXIF_IFD = 0x8769
-
-CLIP_MODEL_ID = "openai/clip-vit-base-patch32"
-DEFAULT_CLIP_THRESHOLD = 0.85
-DEFAULT_LINK_CLIP_THRESHOLD = 0.90
-DEFAULT_PHASH_THRESHOLD = 5
-DEFAULT_LINK_COMBINED_THRESHOLD = 0.88
-PHASH_BITS = 64
-
-
-def clip_embedding_tensor(features):
-    """Projected CLIP image vector from ``get_image_features``.
-
-    transformers 5 returns ``BaseModelOutputWithPooling`` and stores the
-    projected embedding on ``pooler_output``. Older releases returned that
-    tensor directly.
-    """
-    pooled = getattr(features, "pooler_output", None)
-    if pooled is not None:
-        return pooled
-    return features
-_ROOT = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_DATA_DIR = os.path.join(_ROOT, "data")
-
-
-def _now() -> datetime:
-    return datetime.now()
-
-
-def _parse_ts(value) -> datetime:
-    if isinstance(value, datetime):
-        return value
-    if isinstance(value, str):
-        return datetime.fromisoformat(value)
-    return _now()
-
-
-def parse_exif_datetime(raw: str) -> Optional[datetime]:
-    text = str(raw).strip().split(".")[0]
-    for fmt in ("%Y:%m:%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y:%m:%d %H:%M"):
-        try:
-            return datetime.strptime(text, fmt)
-        except ValueError:
-            continue
-    return None
-
-
-def image_timestamp(image_path: str) -> Tuple[datetime, str]:
-    """Prefer EXIF DateTimeOriginal, then file mtime, then now."""
-    try:
-        with Image.open(image_path) as image:
-            exif = image.getexif()
-            if exif:
-                values = []
-                for tag in (36867, 36868, 306):
-                    value = exif.get(tag)
-                    if value:
-                        values.append(value)
-                try:
-                    ifd = exif.get_ifd(EXIF_IFD)
-                    for tag in (36867, 36868, 306):
-                        value = ifd.get(tag)
-                        if value:
-                            values.append(value)
-                except Exception:
-                    pass
-                for raw in values:
-                    parsed = parse_exif_datetime(str(raw))
-                    if parsed:
-                        return parsed, "exif"
-    except Exception:
-        pass
-    try:
-        return datetime.fromtimestamp(os.path.getmtime(image_path)), "mtime"
-    except OSError:
-        return _now(), "now"
-
-
-def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
-    denom = float(np.linalg.norm(a) * np.linalg.norm(b))
-    if denom == 0:
-        return 0.0
-    return float(np.clip(np.dot(a, b) / denom, -1.0, 1.0))
-
-
-def phash_distance(hash_a: str, hash_b: str) -> int:
-    return int(imagehash.hex_to_hash(hash_a) - imagehash.hex_to_hash(hash_b))
-
-
-def hash_similarity(distance: int) -> float:
-    return max(0.0, 1.0 - (int(distance) / PHASH_BITS))
-
-
-def combined_score(clip_sim: float, phash_dist: int) -> float:
-    return 0.7 * clip_sim + 0.3 * hash_similarity(phash_dist)
-
-
-def is_search_match(
-    clip_sim: float,
-    phash_dist: int,
-    clip_threshold: float = DEFAULT_CLIP_THRESHOLD,
-    phash_threshold: int = DEFAULT_PHASH_THRESHOLD,
-) -> bool:
-    return clip_sim >= clip_threshold or int(phash_dist) <= phash_threshold
-
-
-def is_link_match(
-    clip_sim: float,
-    phash_dist: int,
-    link_clip_threshold: float = DEFAULT_LINK_CLIP_THRESHOLD,
-    phash_threshold: int = DEFAULT_PHASH_THRESHOLD,
-    link_combined_threshold: float = DEFAULT_LINK_COMBINED_THRESHOLD,
-) -> bool:
-    dist = int(phash_dist)
-    if clip_sim >= link_clip_threshold and dist <= phash_threshold:
-        return True
-    return combined_score(clip_sim, dist) >= link_combined_threshold
+from .config import (
+    CLIP_MODEL_ID,
+    DEFAULT_CLIP_THRESHOLD,
+    DEFAULT_DATA_DIR,
+    DEFAULT_LINK_CLIP_THRESHOLD,
+    DEFAULT_LINK_COMBINED_THRESHOLD,
+    DEFAULT_PHASH_THRESHOLD,
+)
+from .scoring import combined_score, is_link_match, is_search_match
+from .utils import (
+    _now,
+    _parse_ts,
+    clip_embedding_tensor,
+    cosine_similarity,
+    image_timestamp,
+    phash_distance,
+)
 
 
 @dataclass
