@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import pickle
 import shutil
 import threading
 import uuid
@@ -54,7 +53,6 @@ class Match:
     timestamp: datetime
     image_path: str
     caption: str = ""
-    is_origin: bool = False
 
 
 @dataclass
@@ -88,7 +86,6 @@ class ImageSourceDetector:
         self.emb_dir = os.path.join(data_dir, "embeddings")
         self.images_dir = images_dir or os.path.join(data_dir, "stored_images")
         self.sample_dir = os.path.join(data_dir, "sample_images")
-        self.legacy_pkl = os.path.join(data_dir, "image_network.pkl")
 
         self.clip_threshold = clip_threshold
         self.phash_threshold = phash_threshold
@@ -468,7 +465,6 @@ class ImageSourceDetector:
                 origin = query_match
             else:
                 origin = next((m for m in matches if m.post_id == chosen.post_id), chosen)
-            origin.is_origin = True
 
             cluster_ids = [m.post_id for m in matches]
             if post_id:
@@ -631,13 +627,6 @@ class ImageSourceDetector:
     def load(self) -> None:
         if os.path.isfile(self.graph_path):
             self._load_json()
-            return
-        if os.path.isfile(self.legacy_pkl):
-            self._load_legacy_pickle()
-            try:
-                self.save()
-            except Exception as exc:
-                print(f"Migrated pickle but could not rewrite JSON store ({exc}).")
 
     def _load_json(self) -> None:
         try:
@@ -683,26 +672,6 @@ class ImageSourceDetector:
                     self.embeddings[post_id] = np.load(os.path.join(self.emb_dir, name))
                 except Exception as exc:
                     print(f"Could not load embedding {name} ({exc}).")
-
-    def _load_legacy_pickle(self) -> None:
-        try:
-            with open(self.legacy_pkl, "rb") as handle:
-                payload = pickle.load(handle)
-            graph = payload.get("graph", nx.DiGraph())
-            if not isinstance(graph, nx.MultiDiGraph):
-                multi = nx.MultiDiGraph()
-                multi.add_nodes_from(graph.nodes(data=True))
-                for u, v, data in graph.edges(data=True):
-                    multi.add_edge(u, v, **data)
-                graph = multi
-            self.graph = graph
-            self.embeddings = payload.get("embeddings", {})
-            self.hashes = payload.get("hashes", {})
-        except Exception as exc:
-            print(f"Could not load legacy pickle ({exc}). Starting empty.")
-            self.graph = nx.MultiDiGraph()
-            self.embeddings = {}
-            self.hashes = {}
 
     def _require_user(self, user_id: str) -> None:
         if user_id not in self.graph or self.graph.nodes[user_id].get("type") != "user":

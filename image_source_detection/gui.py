@@ -266,7 +266,8 @@ class ImageSourceApp:
             self.detector.load_clip()
             self.root.after(0, lambda: self._ready("CLIP ready. Add users and posts, or load the sample network."))
         except Exception as exc:
-            self.root.after(0, lambda: self._ready(f"CLIP failed to load: {exc}"))
+            message = f"CLIP failed to load: {exc}"
+            self.root.after(0, lambda: self._ready(message))
 
     def _ready(self, message: str) -> None:
         self._set_busy(False)

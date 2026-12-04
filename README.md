@@ -255,8 +255,6 @@ CLIP encode, sample-network build, and upload-trace run on a **worker thread** s
 | `data/stored_images/` | Copy of each posted file |
 | `data/sample_images/` | Generated demo images (not personal photos) |
 
-An old `image_network.pkl` from earlier drafts is imported once and rewritten into this format.
-
 ### What was rejected
 
 OpenCV SIFT, color histograms, and “temporal graphs” appear in older internship posters. They are **not** in this repo. The live prototype is CLIP + pHash + NetworkX.
