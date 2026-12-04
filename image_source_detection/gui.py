@@ -15,7 +15,9 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 from PIL import Image, ImageTk
 
+from .config import SAMPLE_NETWORK
 from .detector import ImageSourceDetector
+from .network_file import NetworkFileError, load_network_file, read_network_file
 
 APP_TITLE = "Image Source Detection"
 THUMB_SIZE = (220, 220)
@@ -56,6 +58,7 @@ class ImageSourceApp:
             font=("Segoe UI", 10),
         ).pack(anchor="w")
         ttk.Button(header, text="Reset database", command=self._reset_database).pack(side="right", padx=(8, 0))
+        ttk.Button(header, text="Load network file...", command=self._load_network_file).pack(side="right", padx=(8, 0))
         ttk.Button(header, text="Load sample network", command=self._load_sample).pack(side="right", padx=(8, 0))
 
         self.notebook = ttk.Notebook(self.root)
@@ -514,27 +517,48 @@ class ImageSourceApp:
             self.trace_query = None
 
     def _load_sample(self) -> None:
+        self._load_network(SAMPLE_NETWORK, "sample network")
+
+    def _load_network_file(self) -> None:
+        path = filedialog.askopenfilename(
+            title="Network file",
+            filetypes=[("Network JSON", "*.json"), ("All files", "*.*")],
+        )
+        if path:
+            self._load_network(path, os.path.basename(path))
+
+    def _load_network(self, path: str, label: str) -> None:
         if not self._clip_available():
             return
-        if any(post["caption"].startswith("[sample]") for post in self.detector.posts()):
-            if not messagebox.askyesno("Sample network", "Sample posts already exist. Add another sample set?"):
-                return
+        try:
+            read_network_file(path)  # report file problems before touching the database
+        except NetworkFileError as exc:
+            messagebox.showerror("Network file problem", str(exc))
+            return
+        if self.detector.graph.number_of_nodes() and not messagebox.askyesno(
+            "Replace current network",
+            f"Loading the {label} replaces every current user, post and stored image. Continue?",
+        ):
+            return
+
+        def progress(message: str) -> None:
+            self.root.after(0, lambda m=message: self.status.set(m))
 
         def work():
-            return self.detector.load_sample_network()
+            return load_network_file(self.detector, path, reset=True, progress=progress)
 
-        def done(result):
-            posts = result["posts"]
-            linked = result["linked"]
-            extra = f" Alice's copy linked to {linked}." if linked else " Alice's copy was stored without a strict repost edge."
+        def done(summary):
+            links = len(summary["linked"])
             self.status.set(
-                f"Sample network ready: Bob {posts['original']}, Alice {posts['near']}, Carol {posts['other']}." + extra
+                f"Loaded {label}: {summary['users']} users, {summary['posts']} posts, "
+                f"{summary['follows']} follows, {summary['likes']} likes, {links} repost link(s). "
+                "Open Trace source and pick a post."
             )
             self._clear_highlight()
             self.refresh()
             self.notebook.select(4)
 
-        self._run_bg(work, done, "Building sample network and encoding images...")
+        self._run_bg(work, done, f"Loading {label}...")
 
     def _trace_post(self) -> None:
         post_id = self._combo_id(self.analysis_post_combo.get())
@@ -650,8 +674,9 @@ class ImageSourceApp:
         self.photo_cache.clear()
         holder = ttk.Frame(self.compare_frame)
         holder.pack(fill="both", expand=True)
-        self._thumb_column(holder, "Query", left_path).pack(side="left", expand=True, fill="both", padx=6)
-        self._thumb_column(holder, f"Candidate {right_id}", right_path).pack(side="left", expand=True, fill="both", padx=6)
+        # Stacked, not side by side: the comparison pane is narrow next to the results table.
+        self._thumb_column(holder, "Query", left_path).pack(side="top", fill="x", pady=(0, 6))
+        self._thumb_column(holder, f"Candidate {right_id}", right_path).pack(side="top", fill="x")
 
     def _thumb_column(self, parent, title: str, path: Optional[str]) -> ttk.LabelFrame:
         box = ttk.LabelFrame(parent, text=title, padding=6)

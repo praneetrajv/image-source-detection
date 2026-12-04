@@ -15,7 +15,7 @@ import shutil
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import imagehash
@@ -30,6 +30,7 @@ from .config import (
     DEFAULT_LINK_CLIP_THRESHOLD,
     DEFAULT_LINK_COMBINED_THRESHOLD,
     DEFAULT_PHASH_THRESHOLD,
+    SAMPLE_NETWORK,
 )
 from .scoring import combined_score, is_link_match, is_search_match
 from .utils import (
@@ -39,6 +40,7 @@ from .utils import (
     cosine_similarity,
     image_timestamp,
     phash_distance,
+    replace_file,
 )
 
 
@@ -116,10 +118,7 @@ class ImageSourceDetector:
 
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
             model = CLIPModel.from_pretrained(CLIP_MODEL_ID)
-            try:
-                processor = CLIPProcessor.from_pretrained(CLIP_MODEL_ID, use_fast=True)
-            except TypeError:
-                processor = CLIPProcessor.from_pretrained(CLIP_MODEL_ID)
+            processor = CLIPProcessor.from_pretrained(CLIP_MODEL_ID)
             model.to(self.device)
             model.eval()
             self.clip_model = model
@@ -540,53 +539,11 @@ class ImageSourceDetector:
 
         return {"original": original_path, "near": near_path, "other": other_path}
 
-    def load_sample_network(self) -> Dict[str, object]:
-        if not self.clip_ready:
-            self.load_clip()
+    def load_sample_network(self, reset: bool = True) -> Dict[str, object]:
+        """Load the demo network shipped in samples/network.json."""
+        from .network_file import load_network_file
 
-        images = self.create_sample_images()
-        created_users = {}
-
-        def ensure_user(name: str, bio: str) -> str:
-            for user in self.users():
-                if user["username"].lower() == name:
-                    return user["id"]
-            return self.add_user(name, bio)
-
-        bob = ensure_user("bob", "original poster")
-        alice = ensure_user("alice", "reposter")
-        carol = ensure_user("carol", "unrelated poster")
-        created_users = {"bob": bob, "alice": alice, "carol": carol}
-
-        try:
-            self.follow(alice, bob)
-        except ValueError:
-            pass
-
-        now = _now()
-        original_id, _ = self.add_post(
-            bob,
-            images["original"],
-            caption="[sample] original photo",
-            timestamp=now - timedelta(hours=2),
-        )
-        near_id, linked = self.add_post(
-            alice,
-            images["near"],
-            caption="[sample] screenshot / crop",
-            timestamp=now - timedelta(hours=1),
-        )
-        other_id, _ = self.add_post(
-            carol,
-            images["other"],
-            caption="[sample] unrelated image",
-            timestamp=now,
-        )
-        return {
-            "users": created_users,
-            "posts": {"original": original_id, "near": near_id, "other": other_id},
-            "linked": linked,
-        }
+        return load_network_file(self, SAMPLE_NETWORK, reset=reset)
 
     def save(self) -> None:
         os.makedirs(self.data_dir, exist_ok=True)
@@ -611,12 +568,12 @@ class ImageSourceDetector:
         tmp_graph = self.graph_path + ".tmp"
         with open(tmp_graph, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, indent=2)
-        os.replace(tmp_graph, self.graph_path)
+        replace_file(tmp_graph, self.graph_path)
 
         tmp_hashes = self.hashes_path + ".tmp"
         with open(tmp_hashes, "w", encoding="utf-8") as handle:
             json.dump(self.hashes, handle, indent=2)
-        os.replace(tmp_hashes, self.hashes_path)
+        replace_file(tmp_hashes, self.hashes_path)
 
         live = set(self.embeddings)
         for post_id, embedding in self.embeddings.items():

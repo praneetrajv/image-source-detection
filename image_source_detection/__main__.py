@@ -1,3 +1,12 @@
-from .gui import main
+"""``python -m image_source_detection`` opens the GUI; with arguments it runs the CLI."""
 
-main()
+import sys
+
+if len(sys.argv) > 1:
+    from .cli import main
+
+    sys.exit(main())
+else:
+    from .gui import main
+
+    main()

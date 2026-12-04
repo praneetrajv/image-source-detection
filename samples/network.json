@@ -1,0 +1,33 @@
+{
+  "description": "Demo network: a sunset photo reposted twice, a city photo turned into a meme, and an unrelated forest photo.",
+  "users": [
+    {"id": "U_bob",   "username": "bob",   "bio": "Shoots sunsets"},
+    {"id": "U_alice", "username": "alice", "bio": "Reposts what she likes"},
+    {"id": "U_dave",  "username": "dave",  "bio": "Screenshots everything"},
+    {"id": "U_carol", "username": "carol", "bio": "City at night"},
+    {"id": "U_erin",  "username": "erin",  "bio": "Meme page"},
+    {"id": "U_frank", "username": "frank", "bio": "Hikes and trees"}
+  ],
+  "follows": [
+    ["U_alice", "U_bob"],
+    ["U_dave", "U_alice"],
+    ["U_dave", "U_bob"],
+    ["U_erin", "U_carol"],
+    ["U_frank", "U_carol"],
+    ["U_alice", "U_carol"]
+  ],
+  "posts": [
+    {"id": "P_sunset_bob",   "user": "U_bob",   "image": "images/sunset_original.jpg",          "caption": "Golden hour at the lake",   "timestamp": "2026-01-10 09:00:00"},
+    {"id": "P_city_carol",   "user": "U_carol", "image": "images/city_original.jpg",            "caption": "Downtown tonight",          "timestamp": "2026-01-10 10:30:00"},
+    {"id": "P_sunset_alice", "user": "U_alice", "image": "images/sunset_crop.jpg",              "caption": "so pretty (not mine)",      "timestamp": "2026-01-10 12:00:00"},
+    {"id": "P_forest_frank", "user": "U_frank", "image": "images/forest_original.jpg",          "caption": "Morning trail",             "timestamp": "2026-01-10 13:00:00"},
+    {"id": "P_city_erin",    "user": "U_erin",  "image": "images/city_meme.jpg",                "caption": "relatable",                 "timestamp": "2026-01-10 15:00:00"},
+    {"id": "P_sunset_dave",  "user": "U_dave",  "image": "images/sunset_crop_screenshot.jpg",   "caption": "found this on my feed",     "timestamp": "2026-01-11 08:00:00"}
+  ],
+  "likes": [
+    ["U_alice", "P_sunset_bob"],
+    ["U_dave", "P_sunset_alice"],
+    ["U_erin", "P_city_carol"],
+    ["U_bob", "P_forest_frank"]
+  ]
+}

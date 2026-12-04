@@ -12,3 +12,7 @@ PHASH_BITS = 64
 # data/ lives at the project root, one level above this package.
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DATA_DIR = os.path.join(PROJECT_ROOT, "data")
+
+# Ready-made demo network shipped with the repo.
+SAMPLES_DIR = os.path.join(PROJECT_ROOT, "samples")
+SAMPLE_NETWORK = os.path.join(SAMPLES_DIR, "network.json")

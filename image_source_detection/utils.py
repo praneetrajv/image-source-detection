@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from datetime import datetime
 from typing import Optional, Tuple
 
@@ -31,6 +32,25 @@ def clip_embedding_tensor(features):
     if pooled is not None:
         return pooled
     return features
+
+
+# --- files ---
+
+def replace_file(src: str, dst: str, attempts: int = 20, delay: float = 0.05) -> None:
+    """``os.replace`` that retries briefly on PermissionError.
+
+    On Windows, antivirus scanners and the search indexer often hold a file
+    that was just written for a moment, so replacing it right away fails
+    with "Access is denied". Retrying for about a second is enough.
+    """
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(delay)
 
 
 # --- timestamps ---

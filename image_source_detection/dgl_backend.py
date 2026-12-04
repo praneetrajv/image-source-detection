@@ -49,10 +49,7 @@ class DGLImageGraph:
         )
         device = "cuda" if torch.cuda.is_available() else "cpu"
         self.model = CLIPModel.from_pretrained(model_id).to(device)
-        try:
-            self.processor = CLIPProcessor.from_pretrained(model_id, use_fast=True)
-        except TypeError:
-            self.processor = CLIPProcessor.from_pretrained(model_id)
+        self.processor = CLIPProcessor.from_pretrained(model_id)
         self.device = device
         self.model.eval()
 

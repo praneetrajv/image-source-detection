@@ -19,3 +19,4 @@ data/sample_images/
 .DS_Store
 Thumbs.db
 *.log
+my_network/

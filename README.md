@@ -8,33 +8,198 @@ The system does **not** rely on metadata alone. Metadata is easy to strip or fak
 
 Built during an IFSCR summer internship (project P11, *Image Source Identification in Social-Media-Like Networks*). This repository is the cleaned **CLIP + graph** prototype. Earlier SIFT + histogram drafts were dropped because they do not match the final code.
 
-**Repository:** [github.com/Nithin078/image-source-detection](https://github.com/Nithin078/image-source-detection)
+**Repository:** [github.com/praneetrajv/image-source-detection](https://github.com/praneetrajv/image-source-detection)
+
+---
+
+## Quick start
+
+```bash
+git clone https://github.com/praneetrajv/image-source-detection.git
+cd image-source-detection
+python -m venv .venv
+.venv\Scripts\activate            # macOS / Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
+
+1. Wait for **CLIP ready** in the status bar (the first launch downloads the model, about 600 MB).
+2. Click **Load sample network**.
+3. Open **Trace source**, pick `P_sunset_dave`, click **Trace selected post**.
+4. The origin is Bob's `P_sunset_bob`, and the **Network graph** tab highlights the repost path.
+
+Next: [try the rest of the sample network](#try-the-sample-network) or [use your own images](#use-your-own-images).
+
+---
+
+## Screenshots
+
+| Sample network graph | Tracing a repost |
+|---|---|
+| ![Network graph after loading the sample network](docs/screenshots/01-sample-network-graph.png) | ![Trace result for P_sunset_dave with side-by-side comparison](docs/screenshots/02-trace-repost.png) |
+| **Tracing an uploaded image** | **Posts table with repost links** |
+| ![Trace result for an image that was never posted](docs/screenshots/03-trace-uploaded-image.png) | ![Posts tab showing the Repost of column](docs/screenshots/04-posts-tab.png) |
 
 ---
 
 ## Table of contents
 
-1. [Problem](#problem)
-2. [What this project does](#what-this-project-does)
-3. [What this project is not](#what-this-project-is-not)
-4. [High-level architecture](#high-level-architecture)
-5. [How source tracing works](#how-source-tracing-works)
-6. [Methods and tools](#methods-and-tools)
-7. [Graph model](#graph-model)
-8. [Scoring and thresholds](#scoring-and-thresholds)
-9. [Choosing the original post](#choosing-the-original-post)
-10. [User workflow](#user-workflow)
-11. [GUI reference](#gui-reference)
-12. [Project layout](#project-layout)
-13. [Installation](#installation)
-14. [Running the app](#running-the-app)
-15. [Optional DGL backend](#optional-dgl-backend)
-16. [Tests](#tests)
-17. [Data storage](#data-storage)
-18. [Limitations](#limitations)
-19. [Future work](#future-work)
-20. [Resume blurb](#resume-blurb)
-21. [License](#license)
+1. [Quick start](#quick-start)
+2. [Screenshots](#screenshots)
+3. [Try the sample network](#try-the-sample-network)
+4. [Use your own images](#use-your-own-images)
+5. [Problem](#problem)
+6. [What this project does](#what-this-project-does)
+7. [What this project is not](#what-this-project-is-not)
+8. [High-level architecture](#high-level-architecture)
+9. [How source tracing works](#how-source-tracing-works)
+10. [Methods and tools](#methods-and-tools)
+11. [Graph model](#graph-model)
+12. [Scoring and thresholds](#scoring-and-thresholds)
+13. [Choosing the original post](#choosing-the-original-post)
+14. [Cleaning up](#cleaning-up)
+15. [GUI reference](#gui-reference)
+16. [Command line](#command-line)
+17. [Project layout](#project-layout)
+18. [Installation](#installation)
+19. [Running the app](#running-the-app)
+20. [Optional DGL backend](#optional-dgl-backend)
+21. [Tests](#tests)
+22. [Data storage](#data-storage)
+23. [Changelog](#changelog)
+24. [Limitations](#limitations)
+25. [Future work](#future-work)
+26. [Resume blurb](#resume-blurb)
+27. [License](#license)
+
+---
+
+## Try the sample network
+
+`samples/` ships a small ready-made network so you can see the tracer work without finding test images yourself.
+
+```text
+samples/
+├── network.json                       # users, follows, posts, likes
+├── images/                            # the posts
+│   ├── sunset_original.jpg            # bob's original
+│   ├── sunset_crop.jpg                # alice: cropped + recompressed repost
+│   ├── sunset_crop_screenshot.jpg     # dave: phone screenshot of alice's repost
+│   ├── city_original.jpg              # carol's original
+│   ├── city_meme.jpg                  # erin: same photo with a meme caption
+│   └── forest_original.jpg            # frank: unrelated
+└── queries/                           # never posted; use with "Trace uploaded image"
+    ├── query_sunset_screenshot.jpg    # a fresh screenshot of the sunset
+    └── query_unrelated.jpg            # matches nothing
+```
+
+**Load it:** click **Load sample network** in the GUI, or run `python -m image_source_detection load samples/network.json --reset`. Loading replaces whatever is in the database, and the app asks before it does.
+
+**What to try and what you should see:**
+
+| Trace this | How | Expected origin |
+|---|---|---|
+| `P_sunset_dave` (screenshot of a repost) | Trace source → pick the post | `P_sunset_bob` by bob, path ends at dave |
+| `P_sunset_alice` (crop) | Trace source → pick the post | `P_sunset_bob` by bob |
+| `P_city_erin` (meme) | Trace source → pick the post | `P_city_carol` by carol |
+| `P_forest_frank` | Trace source → pick the post | itself, with no earlier near-duplicate |
+| `samples/queries/query_sunset_screenshot.jpg` | **Trace uploaded image** | `P_sunset_bob` by bob |
+| `samples/queries/query_unrelated.jpg` | **Trace uploaded image** | none: "looks original in the current network" |
+
+The posts table shows which posts were auto-linked as reposts in the **Repost of** column. A heavily edited copy (like the meme) may not get a link but is still traced to its origin by similarity and time.
+
+The sample pictures are simple generated scenes, so no personal photos are in the repo. To regenerate them, or to rebuild the edited copies from your own photos, see [`scripts/make_sample_images.py`](scripts/make_sample_images.py):
+
+```bash
+python scripts/make_sample_images.py           # rebuild edits from samples/images/*_original.jpg
+python scripts/make_sample_images.py --fresh   # also regenerate the placeholder originals
+```
+
+---
+
+## Use your own images
+
+### Option A: click through the GUI (a few images)
+
+1. **Reset database** (top right) if you want to start empty.
+2. **Users** tab: add a user for each poster, e.g. `bob`, `alice`.
+3. **Posts** tab: pick a user, **Browse** to an image, and optionally type a timestamp `YYYY-MM-DD HH:MM:SS`. Post the original first, then the copies.
+4. **Relationships** tab (optional): add follows and likes.
+5. **Trace source**: pick a post, or **Trace uploaded image** with a copy you never posted.
+
+If you leave the timestamp blank, the photo's EXIF date is used, then the file's modified time.
+
+### Option B: describe the network in a file (recommended)
+
+1. Make a folder with your images:
+
+   ```text
+   my_network/
+   ├── network.json
+   └── images/
+       ├── trip_original.jpg
+       └── trip_whatsapp.jpg
+   ```
+
+2. Copy `samples/network.json` into it and edit it:
+
+   ```json
+   {
+     "users": [
+       {"id": "U_me",     "username": "me",     "bio": "took the photo"},
+       {"id": "U_friend", "username": "friend"}
+     ],
+     "follows": [["U_friend", "U_me"]],
+     "posts": [
+       {"id": "P_trip",       "user": "U_me",     "image": "images/trip_original.jpg", "timestamp": "2026-03-01 18:00:00"},
+       {"id": "P_trip_share", "user": "U_friend", "image": "images/trip_whatsapp.jpg", "timestamp": "2026-03-02 09:15:00"}
+     ],
+     "likes": [["U_me", "P_trip_share"]]
+   }
+   ```
+
+3. Check the file. This is instant and does not load CLIP:
+
+   ```bash
+   python -m image_source_detection check my_network/network.json
+   ```
+
+   Every problem is listed at once, e.g. a missing image or a follow that names an unknown user.
+
+4. Load it: in the GUI click **Load network file...** and pick `network.json`, or run
+
+   ```bash
+   python -m image_source_detection load my_network/network.json --reset
+   ```
+
+5. Trace: in the GUI as above, or
+
+   ```bash
+   python -m image_source_detection trace P_trip_share
+   python -m image_source_detection trace path/to/some_copy.jpg
+   ```
+
+**File format reference**
+
+| Field | Required | Notes |
+|---|---|---|
+| `users[].username` | yes | Must be unique (case-insensitive). |
+| `users[].id` | no | Defaults to `U_<username>`. |
+| `users[].bio` | no | |
+| `posts[].user` | yes | A user id or username. |
+| `posts[].image` | yes | Path relative to the JSON file (or absolute). |
+| `posts[].id` | no | Defaults to `P_<image file name>`. |
+| `posts[].timestamp` | no | `YYYY-MM-DD HH:MM:SS`. **Decides who posted first.** Blank uses EXIF, then file time. |
+| `posts[].caption` | no | |
+| `follows` | no | `[follower, followee]` pairs (ids or usernames). |
+| `likes` | no | `[user, post_id]` pairs. |
+
+Posts are added oldest first whatever order the file lists them in, so each copy can be linked back to an earlier post.
+
+**Tips**
+
+- `my_network/` is in `.gitignore`, so your photos are not committed by accident.
+- To keep the sample network and your own side by side, give the CLI a separate database: `python -m image_source_detection --data-dir my_data load my_network/network.json`. The GUI always uses `data/`.
 
 ---
 
@@ -111,8 +276,10 @@ It is a **desktop prototype** for a simulated network, not a crawler for Twitter
 | Match rules | `image_source_detection/scoring.py` | Combined score, search and link tests. |
 | Helpers | `image_source_detection/utils.py` | Timestamps (EXIF/mtime), cosine and pHash similarity, CLIP output handling. |
 | Config | `image_source_detection/config.py` | Thresholds, CLIP model id, default `data/` location. |
+| Network files | `image_source_detection/network_file.py` | Validate and load a whole network from JSON (samples and your own). |
+| Command line | `image_source_detection/cli.py` | `check`, `load`, `list`, `trace` without the GUI. |
 | Optional backend | `image_source_detection/dgl_backend.py` | Same CLIP lookup on a DGL heterograph. Not used by the GUI. |
-| Tests | `tests/test_detector.py` | Scoring, origin fallback, likes, delete/reset, persistence. No CLIP download. |
+| Tests | `tests/` | Scoring, origin fallback, likes, delete/reset, persistence, network files. No CLIP download. |
 
 ---
 
@@ -253,7 +420,7 @@ CLIP encode, sample-network build, and upload-trace run on a **worker thread** s
 | `data/hashes.json` | Post ID → pHash hex |
 | `data/embeddings/<post_id>.npy` | L2-normalized CLIP vector |
 | `data/stored_images/` | Copy of each posted file |
-| `data/sample_images/` | Generated demo images (not personal photos) |
+| `samples/` | Shipped demo network and images (read-only; never modified by the app) |
 
 ### What was rejected
 
@@ -346,39 +513,12 @@ PageRank on `{users who posted a match}` is attached as `centrality_username` on
 
 ---
 
-## User workflow
-
-### Fast demo (recommended)
-
-1. Install and run `python app.py` (see [Installation](#installation)).
-2. Wait until the status bar says **CLIP ready**. First start downloads the model.
-3. Click **Load sample network**.
-   - **Bob** posts a generated “ORIGINAL” image, timestamped 2 hours ago.
-   - **Alice** follows Bob and posts a cropped / blurred copy, 1 hour ago.
-   - **Carol** posts an unrelated red image.
-4. Open **Trace source**, select Alice’s post, click **Trace selected post**.
-5. Expected result: origin is Bob’s earlier post, path `Bob's post → Alice's post`.
-6. Open **Network graph**. Gold / orange / red should mark that path.
-
-The sample images are generated in `data/sample_images/`. No personal photos are committed to git.
-
-### Manual forensics-style demo
-
-1. **Users** — add `bob` and `alice` (and anyone else).
-2. **Posts** — select Bob, browse to a real photo, leave timestamp blank (EXIF / file time) or type an earlier `YYYY-MM-DD HH:MM:SS`.
-3. **Relationships** — Alice follows Bob (optional, only needed for the amplifier hint).
-4. **Posts** — Alice uploads a screenshot, crop, or recompressed copy of Bob’s image.
-5. If the pair is strong enough, the posts table shows Alice’s row with **Repost of** = Bob’s post ID.
-6. **Trace source** — select Alice’s post, or use **Trace uploaded image** with a third copy that was never posted.
-7. Inspect CLIP / pHash / combined scores and the side-by-side preview.
-8. Check the graph highlight.
-
-### Cleanup
+## Cleaning up
 
 - **Delete selected user** removes the user and every post they made (plus stored files and embeddings).
 - **Delete selected post** removes one post and its fingerprint.
 - **Unfollow** / **Unlike** remove those edges.
-- **Reset database** wipes the whole store. The repo itself is untouched.
+- **Reset database** wipes the whole store. Files in `samples/` and your own image folders are never touched.
 
 ---
 
@@ -392,9 +532,30 @@ The sample images are generated in `data/sample_images/`. No personal photos are
 | **Trace source** | Pick a post or upload a query file. Adjust CLIP retrieve threshold and pHash max distance. |
 | **Network graph** | Auto-refreshes after every change. **Clear path highlight** removes gold/orange/red. |
 
-Header buttons: **Load sample network**, **Reset database**. Status bar: current action + **Save database** (saves also happen automatically after each mutation).
+Header buttons: **Load sample network**, **Load network file...**, **Reset database**. Status bar: current action + **Save database** (saves also happen automatically after each mutation).
 
-CLIP encode, sample load, and upload-trace show a wait cursor. A second CLIP job is blocked until the first finishes.
+CLIP encode, network loading, and upload-trace show a wait cursor and progress in the status bar. A second CLIP job, and deleting or resetting, are blocked until the first finishes. If CLIP failed to load, actions that need it say so and show the error.
+
+---
+
+## Command line
+
+Everything the demo needs also works from a terminal. `python -m image_source_detection` with no arguments opens the GUI; with a command it runs the CLI.
+
+| Command | What it does |
+|---|---|
+| `python -m image_source_detection check FILE` | Validate a network file (no CLIP). |
+| `python -m image_source_detection load FILE [--reset]` | Load a network file into the database. |
+| `python -m image_source_detection list` | Show posts, authors, times and repost links. |
+| `python -m image_source_detection trace TARGET` | Trace a post id or an image path to its likely origin. |
+
+Add `--data-dir DIR` before the command to use a database other than `data/`.
+
+```text
+$ python -m image_source_detection trace samples/queries/query_sunset_screenshot.jpg
+Origin : P_sunset_bob by bob (2026-01-10 09:00:00)
+...
+```
 
 ---
 
@@ -410,19 +571,26 @@ image-source-detection/
 │   ├── detector.py        # CLIP + pHash + NetworkX tracer
 │   ├── scoring.py         # search / link match rules
 │   ├── utils.py           # timestamps, similarity, CLIP output helpers
+│   ├── network_file.py    # load / validate network JSON files
+│   ├── cli.py             # check / load / list / trace commands
 │   ├── gui.py             # Tkinter GUI
 │   └── dgl_backend.py     # optional DGL experiment
+├── samples/               # demo network: network.json, images/, queries/
+├── scripts/
+│   └── make_sample_images.py
+├── docs/
+│   └── screenshots/       # images used in this README
 ├── requirements.txt
 ├── LICENSE                # MIT
 ├── README.md
 ├── tests/
-│   └── test_detector.py
+│   ├── test_detector.py
+│   └── test_network_file.py
 └── data/                  # created at runtime, mostly gitignored
     ├── graph.json
     ├── hashes.json
     ├── embeddings/
-    ├── stored_images/
-    └── sample_images/
+    └── stored_images/
 ```
 
 ---
@@ -439,7 +607,7 @@ image-source-detection/
 ### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/Nithin078/image-source-detection.git
+git clone https://github.com/praneetrajv/image-source-detection.git
 cd image-source-detection
 
 python -m venv .venv
@@ -459,7 +627,7 @@ or call `.\.venv\Scripts\python.exe app.py` without activating.
 ### macOS / Linux
 
 ```bash
-git clone https://github.com/Nithin078/image-source-detection.git
+git clone https://github.com/praneetrajv/image-source-detection.git
 cd image-source-detection
 
 python3 -m venv .venv
@@ -496,13 +664,15 @@ Always start from the project root so `data/` lands next to the code:
 
 ```bash
 python app.py
+# or
+python -m image_source_detection
 ```
 
 First run:
 
 1. Status bar shows **Loading CLIP (ViT-B/32)...**
 2. Hugging Face may download `openai/clip-vit-base-patch32`.
-3. Status changes to **CLIP ready**. Then add users or load the sample network.
+3. Status changes to **CLIP ready**. Then load the sample network or your own.
 
 If CLIP fails (no network, incompatible torch), you can still add users and follows, but posting and tracing uploaded images will refuse until the model loads.
 
@@ -528,6 +698,15 @@ print(result.reasoning)
 
 Useful methods: `users`, `posts`, `follows`, `like`, `unlike`, `unfollow`, `delete_post`, `delete_user`, `reset`, `load_sample_network`, `find_similar`, `trace_source`.
 
+Load a whole network file from Python:
+
+```python
+from image_source_detection.network_file import load_network_file
+
+summary = load_network_file(det, "my_network/network.json", reset=True)
+print(summary["linked"])   # {repost_post_id: source_post_id}
+```
+
 ---
 
 ## Optional DGL backend
@@ -546,7 +725,7 @@ DGL wheels are OS- and torch-version specific. On some Windows setups the packag
 ## Tests
 
 ```bash
-python -m unittest tests.test_detector -v
+python -m unittest discover -s tests -v
 ```
 
 These tests **do not** download CLIP. They cover:
@@ -560,12 +739,14 @@ These tests **do not** download CLIP. They cover:
 - JSON + `.npy` round-trip
 - EXIF string parse and mtime fallback
 - delete post, delete user, unfollow, unlike, reset
+- the shipped sample network is valid and traces to the expected origins (with stand-in CLIP vectors)
+- network-file errors are all reported (bad JSON, unknown users/posts, missing images, duplicates)
 
 ---
 
 ## Data storage
 
-Runtime files under `data/` are gitignored except `.gitkeep` placeholders. After **Reset database**, `graph.json` is an empty graph; stored images and embeddings are deleted; sample images can be regenerated.
+Runtime files under `data/` are gitignored except `.gitkeep` placeholders. After **Reset database**, `graph.json` is an empty graph and stored images and embeddings are deleted. `samples/` is never modified, so the sample network can always be loaded again.
 
 If you copy the project, do **not** commit `data/stored_images/` if you posted personal photos.
 
@@ -577,6 +758,24 @@ delete data/hashes.json
 delete data/embeddings/*.npy
 delete data/stored_images/*   (keep .gitkeep)
 ```
+
+---
+
+## Changelog
+
+**December 2026**
+
+- **Sample network and network files.** `samples/` now ships a demo network (6 users, 6 posts, query images). Networks are described in one JSON format, loaded from the GUI (**Load sample network**, **Load network file...**) or the new CLI (`check`, `load`, `list`, `trace`).
+- **Package layout.** The root-level `detector.py`, `app.py` and `dgl_backend.py` moved into the `image_source_detection/` package, with `config.py`, `utils.py` and `scoring.py` split out of the old `detector.py`. `python app.py` still works; the DGL demo is now `python -m image_source_detection.dgl_backend`.
+- **Cleanup.** Removed the old `image_network.pkl` migration (and its unsafe `pickle.load`) and an unused `Match.is_origin` field.
+- **GUI fixes.**
+  - A failed CLIP load now shows the real error, and later actions say CLIP is unavailable instead of "still loading".
+  - An invalid pHash threshold shows a message instead of failing silently.
+  - Delete and reset are blocked while a CLIP job is running.
+  - Image files are closed after reading, so stored images can be deleted on Windows.
+  - A trace with no origin clears the previous comparison.
+  - The image comparison stacks query and candidate vertically; the candidate used to be cut off.
+- **Windows saves.** Writing `graph.json` / `hashes.json` retries briefly when antivirus or the search indexer holds the file (`PermissionError: [WinError 5] Access is denied`).
 
 ---
 
