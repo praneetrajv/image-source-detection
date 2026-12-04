@@ -132,7 +132,8 @@ class ImageSourceDetector:
         import torch
 
         with self._lock:
-            image = Image.open(image_path).convert("RGB")
+            with Image.open(image_path) as source:
+                image = source.convert("RGB")
             inputs = self.clip_processor(images=image, return_tensors="pt")
             inputs = {k: v.to(self.device) for k, v in inputs.items()}
             with torch.no_grad():

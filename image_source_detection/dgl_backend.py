@@ -16,6 +16,7 @@ import torch
 from PIL import Image
 from transformers import CLIPModel, CLIPProcessor
 
+from .config import CLIP_MODEL_ID
 from .utils import clip_embedding_tensor, cosine_similarity
 
 
@@ -32,7 +33,7 @@ def _load_dgl():
 
 
 class DGLImageGraph:
-    def __init__(self, model_id: str = "openai/clip-vit-base-patch32"):
+    def __init__(self, model_id: str = CLIP_MODEL_ID):
         dgl = _load_dgl()
         self.user_ids: List[str] = []
         self.usernames: List[str] = []
@@ -56,7 +57,8 @@ class DGLImageGraph:
         self.model.eval()
 
     def embed(self, image_path: str) -> np.ndarray:
-        image = Image.open(image_path).convert("RGB")
+        with Image.open(image_path) as source:
+            image = source.convert("RGB")
         inputs = self.processor(images=image, return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
         with torch.no_grad():

@@ -33,6 +33,7 @@ class ImageSourceApp:
         self.photo_cache = []
         self.graph_canvas: Optional[FigureCanvasTkAgg] = None
         self._working = False
+        self.clip_error: Optional[str] = None
         self.last_query_path = None
         self.last_query_post = None
         self.trace_path = []
@@ -266,6 +267,7 @@ class ImageSourceApp:
             self.detector.load_clip()
             self.root.after(0, lambda: self._ready("CLIP ready. Add users and posts, or load the sample network."))
         except Exception as exc:
+            self.clip_error = str(exc)
             message = f"CLIP failed to load: {exc}"
             self.root.after(0, lambda: self._ready(message))
 
@@ -284,9 +286,23 @@ class ImageSourceApp:
             except tk.TclError:
                 pass
 
-    def _run_bg(self, work: Callable, on_ok: Callable, busy_msg: str) -> None:
+    def _busy_warning(self) -> bool:
         if self._working:
             messagebox.showinfo("Busy", "Wait for the current CLIP job to finish.")
+            return True
+        return False
+
+    def _clip_available(self) -> bool:
+        if self.detector.clip_ready:
+            return True
+        if self.clip_error:
+            messagebox.showerror("CLIP unavailable", f"CLIP could not be loaded, so images cannot be encoded.\n\n{self.clip_error}")
+        else:
+            messagebox.showwarning("Please wait", "CLIP is still loading.")
+        return False
+
+    def _run_bg(self, work: Callable, on_ok: Callable, busy_msg: str) -> None:
+        if self._busy_warning():
             return
         self._set_busy(True)
         self.status.set(busy_msg)
@@ -350,8 +366,7 @@ class ImageSourceApp:
         self.refresh()
 
     def _add_post(self) -> None:
-        if not self.detector.clip_ready:
-            messagebox.showwarning("Please wait", "CLIP is still loading.")
+        if not self._clip_available():
             return
         user_id = self._combo_id(self.post_user_combo.get())
         image_path = self.image_path_var.get().strip()
@@ -415,6 +430,8 @@ class ImageSourceApp:
         self.refresh()
 
     def _delete_user(self) -> None:
+        if self._busy_warning():
+            return
         selection = self.users_tree.selection()
         if not selection:
             messagebox.showerror("Missing selection", "Select a user to delete.")
@@ -433,6 +450,8 @@ class ImageSourceApp:
         self.refresh()
 
     def _delete_post(self) -> None:
+        if self._busy_warning():
+            return
         selection = self.posts_tree.selection()
         if not selection:
             messagebox.showerror("Missing selection", "Select a post to delete.")
@@ -465,6 +484,8 @@ class ImageSourceApp:
         self.refresh()
 
     def _reset_database(self) -> None:
+        if self._busy_warning():
+            return
         if not messagebox.askyesno(
             "Reset database",
             "Delete every user, post, follow, like, stored image, and embedding?",
@@ -493,8 +514,7 @@ class ImageSourceApp:
             self.trace_query = None
 
     def _load_sample(self) -> None:
-        if not self.detector.clip_ready:
-            messagebox.showwarning("Please wait", "CLIP is still loading.")
+        if not self._clip_available():
             return
         if any(post["caption"].startswith("[sample]") for post in self.detector.posts()):
             if not messagebox.askyesno("Sample network", "Sample posts already exist. Add another sample set?"):
@@ -524,8 +544,7 @@ class ImageSourceApp:
         self._run_trace(post_id=post_id)
 
     def _trace_upload(self) -> None:
-        if not self.detector.clip_ready:
-            messagebox.showwarning("Please wait", "CLIP is still loading.")
+        if not self._clip_available():
             return
         path = filedialog.askopenfilename(
             title="Query image",
@@ -535,8 +554,12 @@ class ImageSourceApp:
             self._run_trace(image_path=path)
 
     def _run_trace(self, post_id: Optional[str] = None, image_path: Optional[str] = None) -> None:
-        clip_cut = self.clip_threshold.get()
-        hash_cut = int(self.phash_threshold.get())
+        try:
+            clip_cut = float(self.clip_threshold.get())
+            hash_cut = int(self.phash_threshold.get())
+        except (tk.TclError, ValueError):
+            messagebox.showerror("Invalid threshold", "pHash max distance must be a whole number (0-20).")
+            return
 
         def work():
             return self.detector.trace_source(
@@ -597,6 +620,10 @@ class ImageSourceApp:
         self.trace_query = post_id
         if result.origin:
             self._render_compare(self._query_image_path(), result.origin.image_path, result.origin.post_id)
+        else:
+            for child in self.compare_frame.winfo_children():
+                child.destroy()
+            self.photo_cache.clear()
         self._draw_graph()
 
     def _query_image_path(self) -> Optional[str]:
@@ -643,7 +670,8 @@ class ImageSourceApp:
     def _load_thumb(self, path: Optional[str]) -> Optional[ImageTk.PhotoImage]:
         if not path or not os.path.isfile(path):
             return None
-        image = Image.open(path).convert("RGB")
+        with Image.open(path) as source:
+            image = source.convert("RGB")
         image.thumbnail(THUMB_SIZE)
         return ImageTk.PhotoImage(image)
 
@@ -651,7 +679,9 @@ class ImageSourceApp:
         selection = self.posts_tree.selection()
         if not selection:
             return
-        post_id = self.posts_tree.item(selection[0])["values"][0]
+        post_id = selection[0]
+        if post_id not in self.detector.graph:
+            return
         data = self.detector.graph.nodes[post_id]
         win = tk.Toplevel(self.root)
         win.title(f"Post {post_id}")
