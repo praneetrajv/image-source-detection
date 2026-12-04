@@ -16,7 +16,7 @@ import torch
 from PIL import Image
 from transformers import CLIPModel, CLIPProcessor
 
-from detector import clip_embedding_tensor, cosine_similarity
+from .utils import clip_embedding_tensor, cosine_similarity
 
 
 def _load_dgl():
